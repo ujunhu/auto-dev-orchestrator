@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  macOS launchd template for running the Slack Socket Mode bot in the background.
+
+  Usage:
+    1. Copy to ~/Library/LaunchAgents/com.example.auto-dev-orchestrator.plist
+    2. Replace every /path/to/... placeholder below with real absolute paths.
+    3. Load:   launchctl load  ~/Library/LaunchAgents/com.example.auto-dev-orchestrator.plist
+       Unload: launchctl unload ~/Library/LaunchAgents/com.example.auto-dev-orchestrator.plist
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.example.auto-dev-orchestrator</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/path/to/auto-dev-orchestrator/.venv/bin/python</string>
+        <string>-u</string>
+        <string>-m</string>
+        <string>src.slack_bot</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/path/to/auto-dev-orchestrator</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    </dict>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>KeepAlive</key>
+    <true/>
+
+    <key>StandardOutPath</key>
+    <string>/path/to/auto-dev-orchestrator/logs/slack_bot.out.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>/path/to/auto-dev-orchestrator/logs/slack_bot.err.log</string>
+</dict>
+</plist>

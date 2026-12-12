@@ -1,8 +1,20 @@
 import os
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+
+# Matches Conventional Commits prefixes like `feat:`, `fix(scope):`, `CHORE!:`
+_CONVENTIONAL_PREFIX = re.compile(
+    r"^(feat|fix|chore|refactor|docs|test|build|ci|perf|style|revert)"
+    r"(\([^)]+\))?!?:\s*",
+    re.IGNORECASE,
+)
+
+
+def _strip_conventional_prefix(title: str) -> str:
+    return _CONVENTIONAL_PREFIX.sub("", title).strip()
 
 
 @dataclass
@@ -96,7 +108,7 @@ def commit_push_and_create_pr(
     if not status:
         raise RuntimeError("No file changes detected to commit.")
 
-    commit_msg = f"feat: {issue_title} (#{ctx.issue_number})"
+    commit_msg = f"feat: {_strip_conventional_prefix(issue_title)} (#{ctx.issue_number})"
     _run(["git", "commit", "-m", commit_msg], cwd=ctx.worktree_path)
     _run(["git", "push", "-u", "origin", ctx.branch_name, "--force"], cwd=ctx.worktree_path)
 
@@ -120,6 +132,125 @@ def commit_push_and_create_pr(
 
 
 def cleanup_worktree(ctx: WorktreeContext) -> None:
+    repo_path = Path(os.environ["TARGET_REPO_PATH"]).resolve()
+    _run(["git", "worktree", "remove", "--force", str(ctx.worktree_path)], cwd=repo_path, check=False)
+    shutil.rmtree(ctx.worktree_path, ignore_errors=True)
+
+
+@dataclass
+class EpicWorktreeContext:
+    epic_id: str
+    branch_name: str
+    worktree_path: Path
+
+
+def create_epic_worktree(epic_id: str, prd_path: str, resume: bool = False) -> EpicWorktreeContext:
+    repo_path = Path(os.environ["TARGET_REPO_PATH"]).resolve()
+    worktree_root = Path(os.environ["WORKTREE_ROOT"]).resolve()
+    worktree_root.mkdir(parents=True, exist_ok=True)
+
+    branch_name = f"epic/{epic_id}"
+    worktree_path = worktree_root / f"epic-{epic_id}"
+
+    if resume and worktree_path.exists():
+        return EpicWorktreeContext(
+            epic_id=epic_id,
+            branch_name=branch_name,
+            worktree_path=worktree_path,
+        )
+
+    _run(["git", "fetch", "origin", "main"], cwd=repo_path)
+
+    if worktree_path.exists():
+        _run(["git", "worktree", "remove", "--force", str(worktree_path)], cwd=repo_path, check=False)
+        shutil.rmtree(worktree_path, ignore_errors=True)
+    _run(["git", "branch", "-D", branch_name], cwd=repo_path, check=False)
+
+    _run(
+        ["git", "worktree", "add", "-b", branch_name, str(worktree_path), "origin/main"],
+        cwd=repo_path,
+    )
+
+    for env_name in (".env", ".env.local", ".env.development.local"):
+        src_env = repo_path / env_name
+        if src_env.exists():
+            shutil.copy2(src_env, worktree_path / env_name)
+
+    # Ensure PRD file is available even if created locally before pushing main
+    target_prd = worktree_path / prd_path
+    local_prd = repo_path / prd_path
+    if not target_prd.exists() and local_prd.exists():
+        target_prd.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(local_prd, target_prd)
+
+    if (worktree_path / "package.json").exists() and not (worktree_path / "node_modules").exists():
+        if (repo_path / "node_modules").exists():
+            os.symlink(repo_path / "node_modules", worktree_path / "node_modules")
+        else:
+            _run(["npm", "ci"], cwd=worktree_path)
+
+    return EpicWorktreeContext(
+        epic_id=epic_id,
+        branch_name=branch_name,
+        worktree_path=worktree_path,
+    )
+
+
+def commit_epic_task(worktree_path: Path, task_index: int, total_tasks: int, task_title: str) -> str:
+    for temp_file in ("SPEC.md", "FEEDBACK.md"):
+        p = worktree_path / temp_file
+        if p.exists():
+            p.unlink()
+
+    _run(["git", "add", "-A"], cwd=worktree_path)
+    status = _run(["git", "status", "--porcelain"], cwd=worktree_path).stdout.strip()
+    if not status:
+        raise RuntimeError(f"No file changes detected to commit for task {task_index + 1}.")
+
+    clean_title = _strip_conventional_prefix(task_title)
+    commit_msg = f"feat(epic): [{task_index + 1}/{total_tasks}] {clean_title}"
+    _run(["git", "commit", "-m", commit_msg], cwd=worktree_path)
+    return commit_msg
+
+
+def push_and_create_epic_pr(
+    ctx: EpicWorktreeContext,
+    prd_path: str,
+    completed_tasks: list[dict],
+) -> str:
+    repo_slug = os.environ["TARGET_GITHUB_REPO"]
+
+    for temp_file in ("SPEC.md", "FEEDBACK.md"):
+        p = ctx.worktree_path / temp_file
+        if p.exists():
+            p.unlink()
+
+    _run(["git", "push", "-u", "origin", ctx.branch_name, "--force"], cwd=ctx.worktree_path)
+
+    task_lines = "\n".join(
+        f"- [x] **Task {t['id']}**: {t['title']}" for t in completed_tasks
+    )
+    pr_title = f"feat: implement {ctx.epic_id} ({len(completed_tasks)} autonomous tasks)"
+    pr_body = (
+        f"Autonomous multi-task implementation generated from `{prd_path}`.\n\n"
+        f"## Completed Tasks\n{task_lines}\n"
+    )
+    res = _run(
+        [
+            "gh", "pr", "create",
+            "--repo", repo_slug,
+            "--head", ctx.branch_name,
+            "--base", "main",
+            "--draft",
+            "--title", pr_title,
+            "--body", pr_body,
+        ],
+        cwd=ctx.worktree_path,
+    )
+    return res.stdout.strip()
+
+
+def cleanup_epic_worktree(ctx: EpicWorktreeContext) -> None:
     repo_path = Path(os.environ["TARGET_REPO_PATH"]).resolve()
     _run(["git", "worktree", "remove", "--force", str(ctx.worktree_path)], cwd=repo_path, check=False)
     shutil.rmtree(ctx.worktree_path, ignore_errors=True)

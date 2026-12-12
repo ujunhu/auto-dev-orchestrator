@@ -1,14 +1,17 @@
-.env
-.venv/
+# Python
 __pycache__/
 *.pyc
-checkpoints.db*
-.DS_Store
+.venv/
+.pytest_cache/
+.ruff_cache/
 
-# Runtime artifacts
+# Secrets & runtime
 .env
+.env.*
+!.env.example
 checkpoints.db*
 logs/
-__pycache__/
-*.pyc
-.venv/
+*.log
+
+# OS
+.DS_Store

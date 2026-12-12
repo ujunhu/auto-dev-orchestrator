@@ -53,3 +53,46 @@ def build_reviewer_prompt(spec_md: str, ci_summary: str, git_diff: str) -> str:
         f"[CI Verification Summary]\n{ci_summary}\n\n"
         f"[Git Diff]\n{truncated_diff}\n"
     )
+
+
+HQ_ARCHITECT_SYSTEM = """You are a Principal Software Architect decomposing a Product Requirements Document (PRD) into sequential, atomic engineering tasks for an autonomous coding agent.
+
+Rules:
+- Output ONLY a valid JSON array of 4 to 7 task objects (no markdown prose outside JSON).
+- Order tasks strictly by dependency (data/schema -> backend retrieval/API -> frontend UI -> evaluation -> docs).
+- Each task must be small enough to implement and pass lint, typecheck, and build in a single focused iteration.
+- Each object MUST have exact keys: "id" (int starting at 1), "title" (concise imperative title), and "description" (detailed file paths, types, and acceptance criteria)."""
+
+
+def build_architect_prompt(prd_path: str, prd_content: str, repo_tree: str) -> str:
+    return (
+        f"PRD File: {prd_path}\n\n"
+        f"[PRD Content]\n{prd_content}\n\n"
+        f"[Existing Repository File Tree]\n{repo_tree}\n\n"
+        "Decompose this PRD into a sequential JSON array of atomic tasks."
+    )
+
+
+def build_epic_task_planner_prompt(
+    epic_id: str,
+    task_index: int,
+    total_tasks: int,
+    task: dict,
+    completed_tasks: list[dict],
+    prd_content: str,
+    repo_tree: str,
+) -> str:
+    completed_str = (
+        "\n".join(f"- Task {t['id']}: {t['title']}" for t in completed_tasks)
+        if completed_tasks
+        else "None yet (this is the first task)."
+    )
+    return (
+        f"Epic ID: {epic_id} | Current Step: Task {task_index + 1} of {total_tasks}\n"
+        f"Task Title: {task['title']}\n"
+        f"Task Specification:\n{task['description']}\n\n"
+        f"Already Completed & Committed Tasks in This Branch:\n{completed_str}\n\n"
+        f"Reference PRD Summary (for global types/contracts consistency):\n{prd_content[:12000]}\n\n"
+        f"Current Repository File Tree:\n{repo_tree}\n\n"
+        "Generate the complete Markdown content for SPEC.md scoped strictly to the current task."
+    )
