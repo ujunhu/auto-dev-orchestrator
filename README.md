@@ -69,6 +69,21 @@ the Gemini-backed planner/reviewer.
 
 ---
 
+## Demo: Slack to Draft PR
+
+| Remote trigger & live status (Slack Socket Mode) | Autonomous Draft PR (isolated `agent/issue-1` worktree, `VERDICT: APPROVE`) |
+| :---: | :---: |
+| ![Slack workflow](docs/images/slack-workflow.png) | ![Draft PR output](docs/images/draft-pr-output.png) |
+
+<details>
+<summary>SQLite checkpoint status via <code>/agent status</code></summary>
+
+![Revision loop and checkpoint status](docs/images/revision-loop.png)
+
+</details>
+
+---
+
 ## Engineering trade-offs
 
 - **Hybrid Gemini API + Claude Pro CLI.** The planner, architect and reviewer
